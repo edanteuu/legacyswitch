@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LegacySwitch — Dead-Man's-Switch Vault</title>
+<style>
+  :root{
+    --bg:#0b0f14; --card:#121a23; --card2:#0f151d; --line:#1f2b38;
+    --text:#e8f0f7; --muted:#8fa6b8; --green:#2fd47c; --amber:#ffb020;
+    --red:#ff5470; --violet:#9d7bff; --cyan:#38c6ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 48px}
+  header{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-content:space-between}
+  h1{font-size:34px;margin:0;letter-spacing:.2px}
+  h1 .accent{color:var(--cyan)}
+  .tagline{color:var(--muted);font-size:16px;margin-top:6px;max-width:640px;line-height:1.45}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;
+    border:1px solid var(--line);background:var(--card);font-weight:700;font-size:15px;letter-spacing:.4px}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--muted)}
+  .pill.armed{color:var(--green)} .pill.armed .dot{background:var(--green);box-shadow:0 0 12px var(--green)}
+  .pill.paused{color:var(--amber)} .pill.paused .dot{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+  .pill.released{color:var(--violet)} .pill.released .dot{background:var(--violet);box-shadow:0 0 12px var(--violet)}
+  .pill.expired{color:var(--red)} .pill.expired .dot{background:var(--red);box-shadow:0 0 12px var(--red);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .banner{display:none;margin-top:18px;padding:14px 18px;border:1px solid var(--amber);
+    border-radius:12px;background:#231a05;color:#ffd98a;font-size:15px;line-height:1.5}
+  .banner.show{display:block}
+  .hero{margin-top:22px;background:linear-gradient(180deg,var(--card),var(--card2));
+    border:1px solid var(--line);border-radius:18px;padding:30px 26px 24px;text-align:center}
+  .hero .label{color:var(--muted);font-size:14px;letter-spacing:2.2px;text-transform:uppercase}
+  #countdown{font-size:clamp(72px,14vw,148px);font-weight:800;line-height:1.05;
+    font-variant-numeric:tabular-nums;letter-spacing:1px;margin:8px 0 4px}
+  #countdownSub{color:var(--muted);font-size:17px;min-height:24px}
+  .bar{height:12px;background:#0a0e13;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:20px auto 6px;max-width:760px}
+  .bar>i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--green),var(--cyan));transition:width .3s linear}
+  .bar.hot>i{background:linear-gradient(90deg,var(--amber),var(--red))}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card .k{color:var(--muted);font-size:12.5px;letter-spacing:1.6px;text-transform:uppercase}
+  .card .v{font-size:27px;font-weight:750;margin-top:8px;font-variant-numeric:tabular-nums;word-break:break-all}
+  .card .s{color:var(--muted);font-size:13.5px;margin-top:5px;line-height:1.45}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+  a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+  .events{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .events h2{margin:0 0 6px;font-size:18px}
+  .events .hint{color:var(--muted);font-size:13px;margin-bottom:12px}
+  .ev{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)}
+  .ev:first-of-type{border-top:none}
+  .ev .t{color:var(--muted);font-size:13px;min-width:92px;font-variant-numeric:tabular-nums}
+  .ev .name{font-weight:700;font-size:15px}
+  .ev .detail{color:var(--muted);font-size:14px}
+  .ev .chain{font-size:11.5px;letter-spacing:1px;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+  .chain.base{color:var(--cyan)} .chain.lasna{color:var(--violet)}
+  .empty{color:var(--muted);padding:14px 0;font-size:15px}
+  footer{margin-top:20px;color:var(--muted);font-size:13px;line-height:1.6}
+  .stale{color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Legacy<span class="accent">Switch</span></h1>
+      <div class="tagline">A dead-man's-switch vault. If the owner stops proving liveness,
+        the savings release themselves to the beneficiary — no keeper, no server, no one to call.</div>
+    </div>
+    <div class="pill" id="statePill"><span class="dot"></span><span id="stateText">CONNECTING</span></div>
+  </header>
+
+  <div class="banner" id="deployBanner"></div>
+
+  <section class="hero">
+    <div class="label" id="heroLabel">Time until automatic release</div>
+    <div id="countdown">--:--</div>
+    <div id="countdownSub">Reading chain state…</div>
+    <div class="bar" id="bar"><i id="barFill"></i></div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <div class="k">Vault savings</div>
+      <div class="v" id="savings">—</div>
+      <div class="s">Held by LegacyVault on Base Sepolia. Callback fees are paid from a separate buffer, never from savings.</div>
+    </div>
+    <div class="card">
+      <div class="k">Beneficiary balance</div>
+      <div class="v" id="beneficiaryBalance">—</div>
+      <div class="s mono" id="beneficiaryAddr">—</div>
+    </div>
+    <div class="card">
+      <div class="k">Last owner activity</div>
+      <div class="v" id="lastHeartbeat">—</div>
+      <div class="s" id="lastHeartbeatSub">Heartbeat, deposit, or withdrawal on the vault.</div>
+    </div>
+    <div class="card">
+      <div class="k">Silence window</div>
+      <div class="v" id="windowSeconds">—</div>
+      <div class="s" id="modeLine">Reactive contract on Lasna checks the window on every Cron tick.</div>
+    </div>
+    <div class="card">
+      <div class="k">Vault (Base Sepolia)</div>
+      <div class="v mono" id="vaultAddr">—</div>
+      <div class="s" id="vaultLink">—</div>
+    </div>
+    <div class="card">
+      <div class="k">Reactive contract (Lasna)</div>
+      <div class="v mono" id="rcAddr">—</div>
+      <div class="s" id="rcLink">—</div>
+    </div>
+  </section>
+
+  <section class="events">
+    <h2>Live event loop</h2>
+    <div class="hint">Origin events on Base Sepolia → reactive reactions on Lasna → release callback back on Base Sepolia. Every row links to its explorer transaction.</div>
+    <div id="eventList"><div class="empty">Waiting for chain data…</div></div>
+  </section>
+
+  <footer>
+    <div id="chainLine">Base Sepolia · Lasna</div>
+    <div>LegacySwitch — Reactive Omni Buildathon, Set It and Forget It track. Testnet only. This page reads public RPCs; it holds no keys and sends no transactions.</div>
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ================= CONFIG — fill after deployment ================= */
+const VAULT_ADDRESS = "0x0000000000000000000000000000000000000000"; // TODO(deploy): LegacyVault on Base Sepolia
+const RC_ADDRESS    = "0x0000000000000000000000000000000000000000"; // TODO(deploy): LegacySwitchRC on Lasna
+const BENEFICIARY   = "0x0000000000000000000000000000000000000000"; // TODO(deploy): payout address (or leave zero to read it from the vault)
+const DEPLOY_BLOCK_BASE  = 0; // TODO(deploy): vault deploy block on Base Sepolia (0 = scan recent window)
+const DEPLOY_BLOCK_LASNA = 0; // TODO(deploy): RC deploy block on Lasna (0 = scan recent window)
+/* ================================================================== */
+
+const BASE_RPC = "https://sepolia.base.org";
+const LASNA_RPC = "https://lasna-rpc.rnk.dev/";
+const BASE_EXPLORER = "https://sepolia.basescan.org";
+const LASNA_EXPLORER = "https://lasna.reactscan.net";
+const POLL_MS = 2000;
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+// Function selectors (cast sig, verified 1 Dec 2026)
+const SEL = {
+  savingsBalance: "0xad787096", released: "0x96132521", beneficiary: "0x38af3eed",
+  feeBuffer: "0xa00622dc", lastHeartbeat: "0x69c1a712", windowSeconds: "0x4cb5929a",
+  state: "0xc19d93fb", demoMode: "0x44ba06d5", vault: "0xfbfa77cf",
+  totalDepositedSeen: "0x72780c7f"
+};
+// Event topic0 hashes (cast keccak, verified 1 Dec 2026)
+const TOPIC = {
+  Deposited: "0x73a19dd210f1a7f902193214c0ee91dd35ee5b4d920cba8d519eca65a7b488ca",
+  Withdrawn: "0x92ccf450a286a957af52509bc1c9939d1a6a481783e142e41e2499f0bb66ebc6",
+  Heartbeat: "0x524ff62d10e7448ae7f4b3312273a3f8400a0662bc7991a69119576c86cecabe",
+  Released: "0x82e416ba72d10e709b5de7ac16f5f49ff1d94f22d55bf582d353d3c313a1e8dd",
+  HeartbeatSeen: "0xfa15f81352a37f3df838f48342e5427a6259ce9e5e10fa3d9fa5dfdde3741a32",
+  DepositSeen: "0x3708db6cfc1c1f23227e6ce5b1b193fb80517ced7cd860370e157bdf4a7ad3b5",
+  WithdrawSeen: "0x1a5f320a9ec434e2c4a8a04269e6243f304de694c20fec450175079f2875bd87",
+  ReleaseRequested: "0x8c37e6a05d6ac888c66681cc302e3fdbd1e18793e947acc4d65d34ff782eeb1b",
+  ReleaseRepoked: "0x55f02fb08d2fd6e441d4832b6f6b545072b30e0c049bca33a7442e1490d7c522",
+  Paused: "0x32fb7c9891bc4f963c7de9f1186d2a7755c7d6e9f4604dabe1d8bb3027c2f49e",
+  Resumed: "0xc18d59353f4d9a5a26b5ce9502815f2122c73f1eb8618c467cd9b25c8d4e4c41",
+  VaultSet: "0x3852fd52f6cd739b499c5b575eef77eebf7724e6f73264e853133ed97614b577"
+};
+
+let rpcId = 0;
+async function rpc(url, method, params) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: method, params: params })
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const j = await res.json();
+  if (j.error) throw new Error(j.error.message || "RPC error");
+  return j.result;
+}
+function ethCall(url, to, data) {
+  return rpc(url, "eth_call", [{ to: to, data: data }, "latest"]);
+}
+function word(hex, i) {
+  const h = (hex || "0x").slice(2);
+  return h.slice(i * 64, i * 64 + 64).padStart(64, "0");
+}
+function toBig(hex, i) { return BigInt("0x" + word(hex, i || 0)); }
+function toAddr(hex, i) { return "0x" + word(hex, i || 0).slice(24); }
+function toBool(hex, i) { return toBig(hex, i || 0) !== 0n; }
+function fmtEth(wei) {
+  const neg = wei < 0n; const w = neg ? -wei : wei;
+  const whole = w / 1000000000000000000n;
+  const frac = (w % 1000000000000000000n).toString().padStart(18, "0").slice(0, 6).replace(/0+$/, "");
+  return (neg ? "-" : "") + whole.toString() + (frac ? "." + frac : "") + " ETH";
+}
+function shortAddr(a) { return a && a.length === 42 ? a.slice(0, 8) + "…" + a.slice(-6) : a; }
+function fmtClock(ts) {
+  const d = new Date(ts * 1000);
+  return d.toLocaleTimeString([], { hour12: false });
+}
+function fmtAgo(sec) {
+  if (sec < 0) sec = 0;
+  if (sec < 60) return sec + "s ago";
+  if (sec < 3600) return Math.floor(sec / 60) + "m " + (sec % 60) + "s ago";
+  return Math.floor(sec / 3600) + "h " + Math.floor((sec % 3600) / 60) + "m ago";
+}
+function fmtDur(sec) {
+  if (sec < 0) sec = 0;
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h > 0) return h + "h " + String(m).padStart(2, "0") + "m";
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+const $ = function (id) { return document.getElementById(id); };
+const deployed = VAULT_ADDRESS !== ZERO && RC_ADDRESS !== ZERO;
+
+let S = {
+  chainNow: 0, chainNowAt: 0, lastHeartbeat: 0, windowSeconds: 0,
+  state: -1, vaultReleased: false, demoMode: false, ok: false
+};
+const blockTsCache = {};
+
+async function blockTs(url, blockHex) {
+  const key = url + ":" + blockHex;
+  if (blockTsCache[key] !== undefined) return blockTsCache[key];
+  const b = await rpc(url, "eth_getBlockByNumber", [blockHex, false]);
+  const ts = b ? Number(BigInt(b.timestamp)) : 0;
+  blockTsCache[key] = ts;
+  return ts;
+}
+
+async function getLogs(url, address, topics, deployBlock) {
+  const latest = Number(BigInt(await rpc(url, "eth_blockNumber", [])));
+  let from = deployBlock > 0 ? deployBlock : Math.max(0, latest - 8000);
+  const out = [];
+  while (from <= latest) {
+    const to = Math.min(latest, from + 1999);
+    const logs = await rpc(url, "eth_getLogs", [{
+      address: address,
+      fromBlock: "0x" + from.toString(16),
+      toBlock: "0x" + to.toString(16),
+      topics: [topics]
+    }]);
+    for (const l of logs) out.push(l);
+    from = to + 1;
+  }
+  return out;
+}
+
+function decodeVaultLog(l) {
+  const t = l.topics[0];
+  if (t === TOPIC.Heartbeat) return { name: "Heartbeat", detail: "owner proved liveness · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.Deposited) return { name: "Deposited", detail: fmtEth(toBig(l.data, 0)) + " into savings · " + fmtClock(Number(toBig(l.data, 1))) };
+  if (t === TOPIC.Withdrawn) return { name: "Withdrawn", detail: fmtEth(toBig(l.data, 0)) + " withdrawn by owner · " + fmtClock(Number(toBig(l.data, 1))) };
+  if (t === TOPIC.Released) return { name: "Released", detail: fmtEth(toBig(l.data, 0)) + " paid to beneficiary · " + fmtClock(Number(toBig(l.data, 1))) };
+  return null;
+}
+function decodeRcLog(l) {
+  const t = l.topics[0];
+  if (t === TOPIC.HeartbeatSeen) return { name: "Heartbeat seen", detail: "countdown reset · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.DepositSeen) return { name: "Deposit seen", detail: fmtEth(toBig(l.data, 0)) + " · countdown reset · " + fmtClock(Number(toBig(l.data, 1))) };
+  if (t === TOPIC.WithdrawSeen) return { name: "Withdrawal seen", detail: fmtEth(toBig(l.data, 0)) + " · countdown reset · " + fmtClock(Number(toBig(l.data, 1))) };
+  if (t === TOPIC.ReleaseRequested) return { name: "Release requested", detail: "silence window expired — callback sent to Base Sepolia · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.ReleaseRepoked) return { name: "Release re-poked", detail: "owner re-requested the release callback · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.Paused) return { name: "Paused", detail: "reactions and tick billing stopped · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.Resumed) return { name: "Resumed", detail: "debt settled, subscriptions restored · " + fmtClock(Number(toBig(l.data, 0))) };
+  if (t === TOPIC.VaultSet) return { name: "Switch armed", detail: "vault wired, countdown started · " + fmtClock(Number(toBig(l.data, 0))) };
+  return null;
+}
+
+async function renderEvents() {
+  const items = [];
+  const vLogs = await getLogs(BASE_RPC, VAULT_ADDRESS,
+    [TOPIC.Deposited, TOPIC.Withdrawn, TOPIC.Heartbeat, TOPIC.Released], DEPLOY_BLOCK_BASE);
+  for (const l of vLogs) {
+    const d = decodeVaultLog(l);
+    if (d) items.push({ ts: await blockTs(BASE_RPC, l.blockNumber), chain: "Base Sepolia", cls: "base", name: d.name, detail: d.detail, tx: l.transactionHash, url: BASE_EXPLORER + "/tx/" + l.transactionHash });
+  }
+  const rLogs = await getLogs(LASNA_RPC, RC_ADDRESS,
+    [TOPIC.HeartbeatSeen, TOPIC.DepositSeen, TOPIC.WithdrawSeen, TOPIC.ReleaseRequested, TOPIC.ReleaseRepoked, TOPIC.Paused, TOPIC.Resumed, TOPIC.VaultSet], DEPLOY_BLOCK_LASNA);
+  for (const l of rLogs) {
+    const d = decodeRcLog(l);
+    if (d) items.push({ ts: await blockTs(LASNA_RPC, l.blockNumber), chain: "Lasna", cls: "lasna", name: d.name, detail: d.detail, tx: l.transactionHash, url: LASNA_EXPLORER + "/tx/" + l.transactionHash });
+  }
+  items.sort(function (a, b) { return b.ts - a.ts; });
+  const list = $("eventList");
+  if (!items.length) {
+    list.innerHTML = '<div class="empty">No loop events yet. Deposit and heartbeat on the vault to start the loop.</div>';
+    return;
+  }
+  list.innerHTML = items.slice(0, 24).map(function (e) {
+    return '<div class="ev"><span class="t">' + fmtClock(e.ts) + '</span>' +
+      '<span class="chain ' + e.cls + '">' + e.chain + '</span>' +
+      '<span class="name">' + e.name + '</span>' +
+      '<span class="detail">' + e.detail + '</span>' +
+      '<a href="' + e.url + '" target="_blank" rel="noopener">tx ↗</a></div>';
+  }).join("");
+}
+
+function renderCountdown() {
+  const pill = $("statePill"), st = $("stateText"), cd = $("countdown"), sub = $("countdownSub");
+  const bar = $("bar"), fill = $("barFill"), label = $("heroLabel");
+  if (!deployed) {
+    pill.className = "pill"; st.textContent = "NOT DEPLOYED";
+    cd.textContent = "--:--"; sub.textContent = "Contracts are built and tested; deployment addresses go in the CONFIG block at the top of this file.";
+    fill.style.width = "0%"; return;
+  }
+  if (!S.ok) {
+    pill.className = "pill"; st.textContent = "CONNECTING";
+    cd.textContent = "--:--"; sub.textContent = "Reading chain state…"; return;
+  }
+  const now = S.chainNow + Math.floor((performance.now() - S.chainNowAt) / 1000);
+  const released = S.state === 2 || S.vaultReleased;
+  if (released) {
+    pill.className = "pill released"; st.textContent = "RELEASED";
+    label.textContent = "Savings released to the beneficiary";
+    cd.textContent = "DONE";
+    sub.textContent = "The reactive contract fired the release callback. See the Released event below.";
+    bar.className = "bar"; fill.style.width = "100%"; return;
+  }
+  if (S.state === 1) {
+    pill.className = "pill paused"; st.textContent = "PAUSED";
+    label.textContent = "Switch paused by the owner";
+    cd.textContent = "PAUSED";
+    sub.textContent = "Reactions and Cron tick billing are stopped. Resume re-arms the countdown after settling debt.";
+    bar.className = "bar"; fill.style.width = "0%"; return;
+  }
+  label.textContent = "Time until automatic release";
+  if (!S.lastHeartbeat || !S.windowSeconds) {
+    pill.className = "pill armed"; st.textContent = "ARMED";
+    cd.textContent = "--:--"; sub.textContent = "Waiting for the switch to be armed (setVault)."; return;
+  }
+  const deadline = S.lastHeartbeat + S.windowSeconds;
+  const remaining = deadline - now;
+  const elapsedFrac = Math.min(1, Math.max(0, (now - S.lastHeartbeat) / S.windowSeconds));
+  fill.style.width = (elapsedFrac * 100).toFixed(1) + "%";
+  bar.className = elapsedFrac > 0.7 ? "bar hot" : "bar";
+  if (remaining <= 0) {
+    pill.className = "pill expired"; st.textContent = "WINDOW EXPIRED";
+    cd.textContent = "00:00";
+    sub.textContent = "Silence window expired — the next Cron tick on Lasna fires the release callback.";
+  } else {
+    pill.className = "pill armed"; st.textContent = "ARMED";
+    cd.textContent = fmtDur(remaining);
+    sub.textContent = "Releases at " + fmtClock(deadline) + " unless the owner heartbeats, deposits, or withdraws.";
+  }
+  $("lastHeartbeat").textContent = fmtAgo(now - S.lastHeartbeat);
+  $("lastHeartbeatSub").textContent = "Last activity " + fmtClock(S.lastHeartbeat) + " (chain time). Any owner activity resets the countdown.";
+}
+
+async function poll() {
+  try {
+    const baseBlock = await rpc(BASE_RPC, "eth_getBlockByNumber", ["latest", false]);
+    const lasnaBlock = await rpc(LASNA_RPC, "eth_getBlockByNumber", ["latest", false]);
+    const baseNow = Number(BigInt(baseBlock.timestamp));
+    S.chainNow = baseNow; S.chainNowAt = performance.now();
+    $("chainLine").textContent =
+      "Base Sepolia block " + Number(BigInt(baseBlock.number)).toLocaleString() +
+      " · Lasna block " + Number(BigInt(lasnaBlock.number)).toLocaleString() +
+      " · updated " + new Date().toLocaleTimeString([], { hour12: false });
+
+    if (!deployed) {
+      const b = $("deployBanner");
+      b.className = "banner show";
+      b.textContent = "Not deployed yet. Both networks are live (heights above). After deployment, set VAULT_ADDRESS, RC_ADDRESS, BENEFICIARY and the deploy blocks in the CONFIG block at the top of this file's script — the dashboard then goes fully live.";
+      $("vaultAddr").textContent = "TBD"; $("rcAddr").textContent = "TBD";
+      S.ok = true; renderCountdown(); return;
+    }
+    $("deployBanner").className = "banner";
+
+    const savings = toBig(await ethCall(BASE_RPC, VAULT_ADDRESS, SEL.savingsBalance));
+    const vReleased = toBool(await ethCall(BASE_RPC, VAULT_ADDRESS, SEL.released));
+    const feeBuf = toBig(await ethCall(BASE_RPC, VAULT_ADDRESS, SEL.feeBuffer));
+    let beneficiary = BENEFICIARY;
+    if (beneficiary === ZERO) beneficiary = toAddr(await ethCall(BASE_RPC, VAULT_ADDRESS, SEL.beneficiary));
+    const benBal = BigInt(await rpc(BASE_RPC, "eth_getBalance", [beneficiary, "latest"]));
+
+    const lastHb = Number(toBig(await ethCall(LASNA_RPC, RC_ADDRESS, SEL.lastHeartbeat)));
+    const win = Number(toBig(await ethCall(LASNA_RPC, RC_ADDRESS, SEL.windowSeconds)));
+    const state = Number(toBig(await ethCall(LASNA_RPC, RC_ADDRESS, SEL.state)));
+    const demo = toBool(await ethCall(LASNA_RPC, RC_ADDRESS, SEL.demoMode));
+
+    S.lastHeartbeat = lastHb; S.windowSeconds = win; S.state = state;
+    S.vaultReleased = vReleased; S.demoMode = demo; S.ok = true;
+
+    $("savings").textContent = fmtEth(savings);
+    $("beneficiaryBalance").textContent = fmtEth(benBal);
+    $("beneficiaryAddr").textContent = shortAddr(beneficiary);
+    $("windowSeconds").textContent = win >= 3600 ? (win / 3600) + " h" : (win >= 60 ? Math.round(win / 60) + " min" : win + " s");
+    $("modeLine").textContent = demo
+      ? "Demo mode: Cron100 ticks (~100 s) on Lasna. Fee buffer " + fmtEth(feeBuf) + "."
+      : "Production mode: Cron1000 ticks (~17 min) on Lasna. Fee buffer " + fmtEth(feeBuf) + ".";
+    $("vaultAddr").textContent = shortAddr(VAULT_ADDRESS);
+    $("vaultLink").innerHTML = '<a href="' + BASE_EXPLORER + '/address/' + VAULT_ADDRESS + '" target="_blank" rel="noopener">View on BaseScan ↗</a>';
+    $("rcAddr").textContent = shortAddr(RC_ADDRESS);
+    $("rcLink").innerHTML = '<a href="' + LASNA_EXPLORER + '/address/' + RC_ADDRESS + '" target="_blank" rel="noopener">View on Reactscan ↗</a>';
+
+    renderCountdown();
+    await renderEvents();
+  } catch (e) {
+    $("countdownSub").innerHTML = '<span class="stale">RPC hiccup — retrying… (' + String(e.message || e).slice(0, 80) + ")</span>";
+  }
+}
+
+renderCountdown();
+poll();
+setInterval(poll, POLL_MS);
+setInterval(renderCountdown, 250);
+</script>
+</body>
+</html>
